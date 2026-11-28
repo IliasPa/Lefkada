@@ -88,4 +88,38 @@ await as(db, mayor, () => db.query(`insert into content(kind, data, published) v
 ok(true, 'the mayor can announce it');
 await expectError(as(db, citizen(1), () => db.query(`insert into content(kind, data, published) values ('official_referendum', '{}', true)`)),
   /42501|row-level/, 'a citizen cannot');
+
+section('Inbox sorting (v2.2): the human and the automatic fields');
+const W = '77777777-7777-7777-7777-777777777777';
+await db.exec(`insert into folders(id, name) values ('${W}', 'Δοκιμή')`);
+await as(db, anon, () => db.query(
+  `insert into messages(body, anonymous, folder_id, tags, ai_folder_id, ai_tags, ai_confidence, area, urgent, ai_rejected)
+   values ('Διαρροή νερού στο Νυδρί', true, $1, '{Ύδρευση}', $1, '{Ύδρευση}', '{"folder":1}', 'Νυδρί', true, '{x}')`, [W]));
+let row = (await db.query(`select * from messages where body = 'Διαρροή νερού στο Νυδρί'`)).rows[0];
+ok(row.folder_id === null && row.tags.length === 0, 'a sender cannot file or tag their own message');
+ok(row.ai_folder_id === null && row.ai_tags.length === 0 && row.ai_confidence === null && row.area === null
+  && row.urgent === false && row.ai_rejected.length === 0, 'nor fill in the automatic fields');
+for (const who of [anon, citizen(1)]) {
+  ok((await as(db, who, () => db.query(`select * from messages`))).rows.length === 0, `${who.role ?? 'a citizen'} cannot read the inbox or its suggestions`);
+  await as(db, who, () => db.query(`update messages set urgent = true, ai_tags = '{x}'`));
+  await as(db, who, () => db.query(`insert into inbox_settings(id, urgent_words) values (1, '{x}') on conflict do nothing`).catch(() => null));
+}
+ok((await db.query(`select count(*)::int c from messages where urgent or ai_tags <> '{}'`)).rows[0].c === 0, '…nor change them');
+ok((await db.query(`select count(*)::int c from inbox_settings`)).rows[0].c === 0, '…nor the sorting settings');
+await as(db, mayor, () => db.query(
+  `update messages set ai_folder_id = $1, ai_tags = '{Ύδρευση}', ai_confidence = '{"model":"x","at":"y","folder":0.8}', area = 'Νυδρί', urgent = true
+   where body = 'Διαρροή νερού στο Νυδρί'`, [W]));
+row = (await db.query(`select * from messages where body = 'Διαρροή νερού στο Νυδρί'`)).rows[0];
+ok(row.ai_folder_id === W && row.folder_id === null && row.ai_confidence.folder === 0.8 && row.urgent,
+  'the mayor\'s browser writes the suggestions, apart from the mayor\'s own folder and tags');
+await as(db, mayor, () => db.query(`insert into inbox_settings(id, topics, urgent_words) values (1, '[{"name":"Νερό","description":"νερό"}]', '{φωτιά}')
+  on conflict (id) do update set topics = excluded.topics, urgent_words = excluded.urgent_words`));
+ok((await as(db, mayor, () => db.query(`select topics from inbox_settings`))).rows[0].topics[0].name === 'Νερό', 'the mayor edits the topic and urgent-word lists');
+await expectError(as(db, mayor, () => db.query(`insert into inbox_settings(id) values (2)`)), /check|23514/, 'there is only one settings row');
+await expectError(as(db, mayor, () => db.query(`update inbox_settings set topics = '{"a":1}'`)), /check|23514/, 'topics must be a list');
+await as(db, mayor, () => db.query(`update folders set description = 'Προβλήματα νερού' where id = $1`, [W]));
+ok((await db.query(`select description from folders where id = $1`, [W])).rows[0].description === 'Προβλήματα νερού', 'folders get a description');
+await db.exec(`delete from folders where id = '${W}'`);
+ok((await db.query(`select ai_folder_id from messages where body = 'Διαρροή νερού στο Νυδρί'`)).rows[0].ai_folder_id === null,
+  'deleting a folder clears the suggestions pointing to it');
 await db.close();

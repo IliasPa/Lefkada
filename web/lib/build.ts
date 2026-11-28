@@ -23,8 +23,18 @@ export const buildCommitUrl = buildIsPublished ? `${REPO_URL}/commit/${BUILD_COM
  * someone who changes the deployed site itself — that is what the build-commit
  * check (scripts/verify-live.mjs) is for. Not applied in `next dev`, whose
  * hot-reloading needs eval and a websocket.
+ *
+ * v2.2 — /admin only (`page = 'admin'`): the inbox's sorting model runs in the
+ * mayor's browser, so that one page may also DOWNLOAD the model files from
+ * Hugging Face (MODEL_HOSTS) and run WebAssembly ('wasm-unsafe-eval'). Every
+ * other page — voting included — keeps the policy above unchanged. The policy
+ * is fixed when a page is loaded, so /admin must be entered with a full page
+ * load (a typed address or a notification), never a client-side link from the
+ * public app; nothing links to it today.
  */
-export function contentSecurityPolicy(): string | null {
+export const MODEL_HOSTS = 'https://huggingface.co https://*.hf.co';
+
+export function contentSecurityPolicy(page: 'site' | 'admin' = 'site'): string | null {
   if (process.env.NODE_ENV !== 'production') return null;
   const supabase = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
   const backend = /^https:\/\/[a-z0-9.-]+$/i.test(supabase) ? ` ${supabase}` : '';
@@ -34,11 +44,12 @@ export function contentSecurityPolicy(): string | null {
     const r = (process.env.NEXT_PUBLIC_BALLOT_RELAY_URL ?? '').trim();
     if (r) relay = ` ${new URL(r).origin}`;
   } catch { /* not a URL — the relay simply stays unreachable */ }
+  const admin = page === 'admin';
   return [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
+    `script-src 'self' 'unsafe-inline'${admin ? " 'wasm-unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
-    `connect-src 'self'${backend}${relay}`,
+    `connect-src 'self'${backend}${relay}${admin ? ` ${MODEL_HOSTS}` : ''}`,
     "img-src 'self' data: blob: https://lefkada.gov.gr https://www.lefkada.gov.gr"
       + ` https://commons.wikimedia.org https://upload.wikimedia.org https://*.tile.openstreetmap.org${backend}`,
     'frame-src https://www.youtube-nocookie.com',

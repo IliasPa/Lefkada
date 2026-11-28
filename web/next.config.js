@@ -103,6 +103,21 @@ const nextConfig = {
         }
       }
     }
+    if (!isServer) {
+      // v2.2: onnxruntime-web looks for its own files with new URL(…, import.meta.url).
+      // The inbox points it at its WebAssembly file explicitly (lib/inboxModel.ts),
+      // and ort-loader.js keeps the build machine's paths out of the output.
+      config.module.rules.push({
+        test: /[\\/]node_modules[\\/]onnxruntime-web[\\/]dist[\\/].*\.m?js$/,
+        loader: require('path').join(__dirname, 'ort-loader.js'),
+      });
+    }
+    if (isServer) {
+      // v2.2: the inbox's sorting model runs only in the browser (lib/inboxModel.ts
+      // loads it on demand); the server-side render must not pull in its Node
+      // build (native onnxruntime-node binaries).
+      config.resolve.alias = { ...config.resolve.alias, '@huggingface/transformers': false };
+    }
     return config;
   },
 };

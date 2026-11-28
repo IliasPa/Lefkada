@@ -156,7 +156,9 @@ function buildCommit(commit) {
   git('worktree', 'add', '--detach', dir, commit);
   const web = join(dir, 'web');
   // Public settings: from the environment, else the developer's web/.env.local.
-  const env = { ...process.env, BUILD_COMMIT: commit, NEXT_TELEMETRY_DISABLED: '1' };
+  // v2.2: onnxruntime-node (pulled in by Transformers.js, unused by the site) must
+  // not download GPU binaries during npm ci — web/.npmrc says so too.
+  const env = { ...process.env, BUILD_COMMIT: commit, NEXT_TELEMETRY_DISABLED: '1', ONNXRUNTIME_NODE_INSTALL_CUDA: 'skip' };
   for (const k of PUBLIC_SETTINGS) if (env[k] === '') delete env[k]; // an empty setting is not the same as an absent one
   const local = join(REPO, 'web', '.env.local');
   if (!env.NEXT_PUBLIC_SUPABASE_URL && existsSync(local)) copyFileSync(local, join(web, '.env.local'));

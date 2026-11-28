@@ -138,7 +138,9 @@ automatically; the count shows up in `/admin ▸ Ειδοποιήσεις`.
 
 | Data | Where | Who can write | Who can read |
 |---|---|---|---|
-| Mayor messages | `messages` table | anyone (submit only) | mayor |
+| Mayor messages | `messages` table | anyone (submit only — v2.2: the message itself, never its folder, tags or AI fields) | mayor |
+| Inbox AI suggestions (v2.2) | `messages.ai_folder_id`, `ai_tags`, `ai_confidence`, `area`, `urgent`, `ai_rejected` — computed in the mayor's browser | mayor | mayor |
+| Inbox sorting lists (v2.2) | `inbox_settings` (topics, urgent words), `folders.description` | mayor | mayor |
 | Job applications | `applications` + private `cvs` bucket | anyone (submit only) | mayor |
 | Folders/tags | `folders` table | mayor | mayor |
 | Referendums | `referendums` table | mayor | everyone (published) |
@@ -557,6 +559,60 @@ the comment at the top of `relay.mjs`; request logging off). Then set
 `NEXT_PUBLIC_BALLOT_RELAY_URL` on the web host **and** as a GitHub repository
 variable (the live-site check needs it), and redeploy. Do not remove or change
 it while an anonymous poll is open.
+
+## 16. AI sorting of the inbox (v2.2)
+
+Citizens still only write their message. In `/admin ▸ Μηνύματα` the mayor's
+browser suggests a folder and topic tags with a small multilingual model
+(**multilingual-e5-small**, pinned to one revision) through **Transformers.js**,
+and marks the area and urgent messages without any AI. **No message text is
+sent to any API, server or third party.** What travels over the network: the
+model files, downloaded **once per device** (~135 MB) from Hugging Face, and
+only after the mayor presses «Ενεργοποίηση αυτόματης ταξινόμησης»; the
+WebAssembly runtime is part of the site itself.
+
+1. **Re-run the whole `supabase/schema.sql`** (safe to re-run). It adds
+   `messages.ai_folder_id`, `ai_tags`, `ai_confidence`, `area`, `urgent`,
+   `ai_rejected`, `folders.description` and the one-row `inbox_settings` table
+   (topics and urgent words) — all mayor-only like the rest of the inbox — and
+   a guard so a sender cannot pre-fill any of them, nor `folder_id` / `tags`.
+   Deploying the web app first is harmless: the inbox works as before and says
+   the schema needs re-running.
+2. **Vercel → Settings → Environment Variables:** add
+   `ONNXRUNTIME_NODE_INSTALL_CUDA` = `skip`. Transformers.js depends on
+   `onnxruntime-node`, whose install would otherwise download GPU (CUDA)
+   binaries on Linux build machines. The site never uses it; `web/.npmrc` says
+   the same for today's npm (npm prints an "Unknown project config" warning for
+   it — harmless), and `scripts/verify-live.mjs` sets it for its own builds.
+3. Deploy, open the inbox, press «Ενεργοποίηση…» once. Areas and urgent marks
+   are filled in for every message straight away; the model sorts every
+   message not sorted yet, now and each time the inbox opens.
+
+**The security policy.** `/admin` — and only `/admin` — may also connect to
+`https://huggingface.co` and `https://*.hf.co` (the download and its CDN) and
+run WebAssembly (`'wasm-unsafe-eval'`). Every other page, voting included,
+keeps the v2.1 policy. A page's policy is fixed when it loads, so `/admin` must
+be opened with a full page load (typed address, bookmark or notification) —
+nothing in the public app links to it.
+
+**How to read the inbox:** solid chip = the mayor's choice; lighter chip with a
+dashed outline and ✨ = a suggestion, until ✓ (it becomes the mayor's) or ✕
+(never suggested again); a red «!» = urgent, in every folder. Dragging a message
+onto a folder, or the folder menu, is the mayor's choice and replaces the
+suggestion. «Χρειάζεται έλεγχο» lists what is still unconfirmed.
+«Ρυθμίσεις ταξινόμησης» edits the topics (name + the words describing them),
+the urgent words and what each folder is for; «Ταξινόμηση ξανά» re-sorts with
+the new lists without touching anything the mayor decided.
+
+**How good it is, honestly** (60 sample messages, `tests/inbox-ai.test.mjs`):
+the topic is suggested for 56 of 58 and right 86% of the time; messages that
+fit no topic get none. The folder — the *kind* of message (request, complaint,
+idea) — is harder: it is shown only when the model is fairly sure (2 in 3
+messages) and is then right ~78% of the time. Learning from the mayor's
+confirmations is switched on automatically only when it measurably helps on
+them: on the test messages, letting similar confirmed messages vote made this
+model worse, so by default it only learns from near-duplicates (the same
+complaint sent again).
 
 ## 9. Citizen verification — email sign-in (v1.3)
 

@@ -5,6 +5,7 @@ import './globals.css';
 // the lazily-loaded map mounts. The map JS itself stays lazy-loaded.
 import 'leaflet/dist/leaflet.css';
 import { BUILD_COMMIT, contentSecurityPolicy } from '@/lib/build';
+import CspMeta from '@/components/CspMeta';
 
 export const metadata: Metadata = {
   title: 'Λευκάδα',
@@ -43,12 +44,13 @@ const FIRST_BG =
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   const csp = contentSecurityPolicy();
+  const cspAdmin = contentSecurityPolicy('admin');
   return (
     <html lang="el" suppressHydrationWarning>
       <head>
         {/* v2.1 — FIRST in <head>: the browser refuses connections to anything
-            outside this list (see lib/build.ts). */}
-        {csp && <meta httpEquiv="Content-Security-Policy" content={csp} />}
+            outside this list (see lib/build.ts). v2.2: /admin gets its own. */}
+        {csp && cspAdmin && <CspMeta site={csp} admin={cspAdmin} />}
         {/* The commit this build was made from — scripts/verify-live.mjs reads
             it to check the live site against the published code. */}
         <meta name="build-commit" content={BUILD_COMMIT} />

@@ -75,6 +75,59 @@ drop policy if exists "mayor deletes messages" on public.messages;
 create policy "mayor deletes messages" on public.messages
   for delete using (public.has_role('mayor'));
 
+-- ── v2.2: automatic sorting of the inbox ─────────────────────────────────────
+-- Computed in the MAYOR'S BROWSER (web/lib/inboxAi.ts + inboxModel.ts); no
+-- message is sent anywhere. These columns are covered by the table's existing
+-- rules: only the mayor reads or changes them.
+--   folder_id, tags  stay the mayor's own (human) choices — the sorter never writes them
+--   ai_folder_id     the folder it suggests (shown dashed until ✓ / ✕)
+--   ai_tags          the topics it suggests
+--   ai_confidence    {model, at, folder, tags:{topic: p}} — the confidences; null = not sorted yet
+--   area             places the message mentions (no AI: matched against the municipality's places)
+--   urgent           an urgent word was found (no AI: an editable word list)
+--   ai_rejected      what the mayor turned down (topic names, 'folder:<id>'), never suggested again
+alter table public.messages add column if not exists ai_folder_id  uuid references public.folders (id) on delete set null;
+alter table public.messages add column if not exists ai_tags       text[] not null default '{}';
+alter table public.messages add column if not exists ai_confidence jsonb;
+alter table public.messages add column if not exists area          text check (char_length(area) <= 200);
+alter table public.messages add column if not exists urgent        boolean not null default false;
+alter table public.messages add column if not exists ai_rejected   text[] not null default '{}';
+-- What a folder is for, in words the sorter compares messages with (null = the app's default text).
+alter table public.folders add column if not exists description text check (char_length(description) <= 500);
+
+-- Whoever sends a message sends only the message: the human and the automatic
+-- fields cannot be pre-filled by the sender.
+create or replace function public.messages_guard()
+returns trigger language plpgsql security invoker set search_path = public as $$
+begin
+  if not public.has_role('mayor') then
+    new.folder_id     := null;
+    new.tags          := '{}';
+    new.ai_folder_id  := null;
+    new.ai_tags       := '{}';
+    new.ai_confidence := null;
+    new.area          := null;
+    new.urgent        := false;
+    new.ai_rejected   := '{}';
+  end if;
+  return new;
+end $$;
+drop trigger if exists messages_guard on public.messages;
+create trigger messages_guard before insert on public.messages
+  for each row execute function public.messages_guard();
+
+-- The mayor's editable lists (one row). null = the app's defaults.
+create table if not exists public.inbox_settings (
+  id           smallint primary key default 1 check (id = 1),
+  topics       jsonb check (topics is null or jsonb_typeof(topics) = 'array'),  -- [{name, description}]
+  urgent_words text[],
+  updated_at   timestamptz not null default now()
+);
+alter table public.inbox_settings enable row level security;
+drop policy if exists "mayor all inbox settings" on public.inbox_settings;
+create policy "mayor all inbox settings" on public.inbox_settings
+  for all using (public.has_role('mayor')) with check (public.has_role('mayor'));
+
 -- ── Job applications ─────────────────────────────────────────────────────────
 create table if not exists public.applications (
   id         uuid primary key default gen_random_uuid(),

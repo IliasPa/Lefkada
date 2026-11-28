@@ -2,9 +2,10 @@
   "name": "lefkada-tests",
   "private": true,
   "type": "module",
-  "description": "Checks for the voting system: database rules on a local Postgres, the server functions end to end, and the real screens in a browser against a fake backend. Nothing here touches a real Supabase project.",
+  "description": "Checks for the voting system and the inbox's automatic sorting (with its real model): database rules on a local Postgres, the server functions end to end, and the real screens in a browser against a fake backend. Nothing here touches a real Supabase project.",
   "scripts": {
     "test": "node run.mjs all",
+    "test:unit": "node run.mjs unit",
     "test:db": "node run.mjs db",
     "test:browser": "node run.mjs browser",
     "screenshot": "node run.mjs screenshot"
